@@ -1,4 +1,4 @@
-const CACHE = 'caffe-ordini-v4';
+const CACHE = 'caffe-ordini-v5';
 const ASSETS = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

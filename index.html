@@ -135,6 +135,7 @@
 
 <div class="nav" id="navBar">
   <button class="nav-btn active" onclick="showPage('ordini')" id="tab-ordini">📋 Ordini</button>
+  <button class="nav-btn" onclick="showPage('adesioni')" id="tab-adesioni">🤝 Adesioni</button>
   <button class="nav-btn" onclick="showPage('nuovo')" id="tab-nuovo">➕ Nuovo Ordine</button>
   <button class="nav-btn" onclick="showPage('colleghi')" id="tab-colleghi">👥 Colleghi</button>
   <button class="nav-btn" onclick="showPage('config')" id="tab-config">⚙️ Configurazione</button>
@@ -279,6 +280,7 @@ function keyProdotto(marchio, nome) {
 // Ricostruisce l'elenco prodotti (base + personalizzati) dopo ogni caricamento/modifica del db
 function rebuildCatalogo() {
   if (!db.config.prodotti) db.config.prodotti = [];
+  if (!db.adesioni) db.adesioni = [];
   for (const k of Object.keys(BADGE)) if (!MISCELE_BASE.includes(k)) delete BADGE[k];
   for (const k of Object.keys(EMOJI)) if (!MISCELE_BASE.includes(k)) delete EMOJI[k];
   MISCELE.length = 0;
@@ -527,8 +529,10 @@ function toggleIncassato(ordId, idx, isInvenduto, checked) {
 }
 
 // ===================== PAGES =====================
+let draftOrdine = null;   // bozza ordine generata dalle adesioni
 function showPage(p) {
   currentPage = p;
+  draftOrdine = null;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   const tb = document.getElementById('tab-' + p);
   if (tb) tb.classList.add('active');
@@ -538,11 +542,101 @@ function showPage(p) {
 function renderPage() {
   const el = document.getElementById('mainContent');
   if (currentPage === 'ordini') el.innerHTML = pageOrdini();
+  else if (currentPage === 'adesioni') el.innerHTML = pageAdesioni();
   else if (currentPage === 'nuovo') el.innerHTML = pageNuovoOrdine();
   else if (currentPage === 'dettaglio') el.innerHTML = pageDettaglio();
   else if (currentPage === 'colleghi') el.innerHTML = pageColleghi();
   else if (currentPage === 'config') el.innerHTML = pageConfig();
   attachEvents();
+}
+
+// ===================== PAGE: ADESIONI =====================
+function riepilogoAdesioni() {
+  const tot = {};
+  for (const a of db.adesioni) tot[a.miscela] = (tot[a.miscela] || 0) + a.cialde;
+  return Object.keys(tot).filter(m => MISCELE.includes(m)).map(m => {
+    const pz = db.config.cialdePerScatola[m] || 150;
+    const scatole = Math.ceil(tot[m] / pz);
+    return { miscela: m, tot: tot[m], pz, scatole, extra: scatole * pz - tot[m] };
+  });
+}
+
+function pageAdesioni() {
+  const righe = riepilogoAdesioni();
+  const opts = MISCELE.map(m => `<option value="${m}">${EMOJI[m]} ${m}</option>`).join('');
+  const colleghi = [...new Set(db.adesioni.map(a => a.collega))];
+  return `<div class="card">
+    <div class="card-title">🤝 Adesioni (raccolta in ufficio)</div>
+    <div class="grid-2" style="margin-bottom:8px">
+      <div class="field"><label>Collega</label><select id="ad_collega">${db.colleghi.map(c=>`<option>${c}</option>`).join('')}</select></div>
+      <div class="field"><label>Prodotto</label><select id="ad_miscela">${opts}</select></div>
+      <div class="field"><label>N° pezzi</label><input type="number" min="1" id="ad_cialde" placeholder="40"></div>
+      <div class="field"><label>Include acqua?</label><select id="ad_acqua"><option value="1">✅ Sì</option><option value="0">❌ No</option></select></div>
+    </div>
+    <button class="btn btn-primary" onclick="addAdesione()">+ Aggiungi adesione</button>
+  </div>
+
+  ${db.adesioni.length ? `<div class="card" style="margin-top:0">
+    <div class="card-title">📋 Adesioni raccolte</div>
+    <table><thead><tr><th>Collega</th><th>Prodotto</th><th class="text-right">Pezzi</th><th>Acqua</th><th></th></tr></thead><tbody>
+    ${colleghi.map(c => db.adesioni.filter(a=>a.collega===c).map((a,i)=>`<tr>
+      <td>${i===0?c:''}</td>
+      <td><span class="badge ${BADGE[a.miscela]}">${EMOJI[a.miscela]} ${a.miscela}</span></td>
+      <td class="text-right">${a.cialde}</td><td class="text-center">${a.acqua?'✅':'❌'}</td>
+      <td><button class="btn btn-danger btn-sm" onclick="removeAdesione('${a.id}')">✕</button></td></tr>`).join('')).join('')}
+    </tbody></table>
+  </div>
+
+  <div class="card" style="margin-top:0">
+    <div class="card-title">📦 Scatole da ordinare</div>
+    <table><thead><tr><th>Prodotto</th><th class="text-right">Richiesti</th><th class="text-right">Scatole</th><th class="text-right">Avanzo</th></tr></thead><tbody>
+    ${righe.map(r=>`<tr>
+      <td><span class="badge ${BADGE[r.miscela]}">${EMOJI[r.miscela]} ${r.miscela}</span></td>
+      <td class="text-right">${r.tot}</td>
+      <td class="text-right text-accent" style="font-weight:700">${r.scatole} <span style="font-weight:400;color:var(--text2)">(×${r.pz})</span></td>
+      <td class="text-right" style="color:${r.extra>0?'#ffa726':'var(--green)'}">${r.extra}</td></tr>`).join('')}
+    </tbody></table>
+    <p style="font-size:0.8rem;color:var(--text2);margin:8px 0">L'avanzo è quanto resta per completare le scatole intere: finisce in magazzino e potrai venderlo come invenduto.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn btn-ghost" onclick="svuotaAdesioni()">🗑️ Svuota</button>
+      <button class="btn btn-primary" onclick="creaOrdineDaAdesioni()">📦 Crea ordine</button>
+    </div>
+  </div>` : `<p style="color:var(--text2);padding:12px">Nessuna adesione. Aggiungi i colleghi che vogliono ordinare: calcolo io le scatole.</p>`}`;
+}
+
+function addAdesione() {
+  const collega = document.getElementById('ad_collega')?.value;
+  const miscela = document.getElementById('ad_miscela')?.value;
+  const cialde = parseInt(document.getElementById('ad_cialde')?.value || 0);
+  const acqua = document.getElementById('ad_acqua')?.value === '1';
+  if (!collega || !miscela || !cialde || cialde <= 0) { alert('Compila collega, prodotto e pezzi.'); return; }
+  db.adesioni.push({ id: uid(), collega, miscela, cialde, acqua });
+  saveDB();
+  renderPage();
+}
+
+function removeAdesione(id) {
+  db.adesioni = db.adesioni.filter(a => a.id !== id);
+  saveDB();
+  renderPage();
+}
+
+function svuotaAdesioni() {
+  if (!confirm('Cancellare tutte le adesioni?')) return;
+  db.adesioni = [];
+  saveDB();
+  renderPage();
+}
+
+function creaOrdineDaAdesioni() {
+  const righe = riepilogoAdesioni();
+  if (!righe.length) return;
+  const linee = righe.map(r => ({ id: uid(), miscela: r.miscela, scatole: r.scatole, cassePagante: r.scatole,
+    prezzoScatola: db.config.prezzi[r.miscela] || 0, prezzoAcqua: db.config.prezzoAcqua }));
+  showPage('nuovo');
+  draftOrdine = { linee };
+  renderPage();
+  updatePreview();
 }
 
 // ===================== PAGE: ORDINI =====================
@@ -581,8 +675,8 @@ function pageOrdini() {
 function pageNuovoOrdine(editId) {
   const editing = editId ? db.ordini.find(o=>o.id===editId) : null;
   const today = editing ? editing.data : new Date().toISOString().slice(0,10);
-  const note = editing ? editing.note || '' : '';
-  const linee = editing ? editing.linee : [
+  const note = editing ? editing.note || '' : (draftOrdine ? 'Da adesioni' : '');
+  const linee = editing ? editing.linee : draftOrdine ? draftOrdine.linee : [
     { id:uid(), miscela:'CLASSICO', scatole:2, cassePagante:2, prezzoScatola: db.config.prezzi.CLASSICO, prezzoAcqua: db.config.prezzoAcqua },
     { id:uid(), miscela:'DECA', scatole:1, cassePagante:1, prezzoScatola: db.config.prezzi.DECA, prezzoAcqua: db.config.prezzoAcqua }
   ];
@@ -595,6 +689,7 @@ function pageNuovoOrdine(editId) {
   return `
     <div class="card">
       <div class="card-title">➕ ${editing ? 'Modifica Ordine' : 'Nuovo Ordine'}</div>
+      ${draftOrdine ? `<div class="alert alert-info">🤝 Scatole calcolate dalle adesioni. Alla creazione le quote dei colleghi verranno inserite in automatico.</div>` : ''}
       <div class="grid-2" style="margin-bottom:12px">
         <div class="field"><label>Data Ordine</label><input type="date" id="ord_data" value="${today}"></div>
         <div class="field"><label>Note (opzionale)</label><input type="text" id="ord_note" value="${note}" placeholder="es. novembre 2026"></div>
@@ -726,6 +821,13 @@ function salvaOrdine(editId) {
   }
 
   const ordine = { id: uid(), data, note, spedizione, linee, quote: [], quoteInvenduto: [], chiuso: false, maggiorazione: db.config.maggiorazioneInvenduto };
+  if (draftOrdine) {
+    const prodOrdine = linee.map(l => l.miscela);
+    ordine.quote = db.adesioni.filter(a => prodOrdine.includes(a.miscela))
+      .map(a => ({ collega: a.collega, miscela: a.miscela, cialde: a.cialde, acqua: a.acqua, incassato: false }));
+    db.adesioni = db.adesioni.filter(a => !prodOrdine.includes(a.miscela));
+    draftOrdine = null;
+  }
   db.ordini.push(ordine);
   saveDB();
   openOrdine(ordine.id);
