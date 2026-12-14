@@ -134,8 +134,8 @@
 </div>
 
 <div class="nav" id="navBar">
-  <button class="nav-btn active" onclick="showPage('ordini')" id="tab-ordini">📋 Ordini</button>
-  <button class="nav-btn" onclick="showPage('adesioni')" id="tab-adesioni">🤝 Adesioni</button>
+  <button class="nav-btn active" onclick="showPage('adesioni')" id="tab-adesioni">🤝 Adesioni</button>
+  <button class="nav-btn" onclick="showPage('ordini')" id="tab-ordini">📋 Ordini</button>
   <button class="nav-btn" onclick="showPage('nuovo')" id="tab-nuovo">➕ Nuovo Ordine</button>
   <button class="nav-btn" onclick="showPage('colleghi')" id="tab-colleghi">👥 Colleghi</button>
   <button class="nav-btn" onclick="showPage('config')" id="tab-config">⚙️ Configurazione</button>
@@ -256,7 +256,7 @@ function defaultDB() {
 }
 
 let db = loadDB();
-let currentPage = 'ordini';
+let currentPage = 'adesioni';
 let selectedOrderId = null;
 
 // ===================== UTILS =====================
@@ -949,7 +949,7 @@ function pageDettaglio() {
           <td class="text-right">${fmt(costo)}</td>
           <td class="text-right text-accent" style="font-weight:${isLast?700:400}">${isLast ? fmt(totCollega) : ''}</td>
           <td class="text-center">${isLast ? `<div style="display:flex;align-items:center;justify-content:center;gap:6px"><input type="checkbox" class="cb-incassato" ${tutteIncassate?'checked':''} onchange="toggleIncassatoCollega('${ord.id}',${JSON.stringify(idxRighe)},false,this.checked)">${!tutteIncassate && totCollega > 0 ? `<button class="btn-paypal" onclick="richiediPagamentoPayPal('${collega}',${totCollega},'${ord.data}')">💸</button>` : ''}</div>` : ''}</td>
-          ${!ord.chiuso?`<td><button class="btn btn-danger btn-sm" onclick="removeQuota('${ord.id}',${q.i},false)">✕</button></td>`:''}
+          ${!ord.chiuso?`<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="editQuota('${ord.id}',${q.i},false)">✏️</button> <button class="btn btn-danger btn-sm" onclick="removeQuota('${ord.id}',${q.i},false)">✕</button></td>`:''}
         </tr>`;
       });
       if (righeCollega.length > 1) {
@@ -1121,7 +1121,7 @@ function pageDettaglio() {
             <td class="text-right">${fmt(costo)}</td>
             <td class="text-right text-accent" style="font-weight:${isLast?700:400}">${isLast ? fmt(totCollega) : ''}</td>
             <td class="text-center">${isLast ? `<input type="checkbox" class="cb-incassato" ${tutteIncassate?'checked':''} onchange="toggleIncassatoCollega('${ord.id}',${JSON.stringify(idxRighe)},true,this.checked)">` : ''}</td>
-            ${!ord.chiuso?`<td><button class="btn btn-danger btn-sm" onclick="removeQuota('${ord.id}',${q.i},true)">✕</button></td>`:''}
+            ${!ord.chiuso?`<td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" onclick="editQuota('${ord.id}',${q.i},true)">✏️</button> <button class="btn btn-danger btn-sm" onclick="removeQuota('${ord.id}',${q.i},true)">✕</button></td>`:''}
           </tr>`;
         });
         if (righeCollega.length > 1) {
@@ -1309,6 +1309,45 @@ function addQuota(ordId, isInvenduto) {
   }
   saveDB();
   renderPage();
+}
+
+function editQuota(ordId, idx, isInvenduto) {
+  const ord = db.ordini.find(o=>o.id===ordId);
+  const q = ord && (isInvenduto ? ord.quoteInvenduto : ord.quote)[idx];
+  if (!q) return;
+  const miscele = isInvenduto ? MISCELE : [...new Set([...ord.linee.map(l=>l.miscela), q.miscela])];
+  const overlay = document.createElement('div');
+  overlay.className = 'paypal-modal-overlay';
+  overlay.innerHTML = `<div class="paypal-modal">
+    <h3>✏️ Modifica quota</h3>
+    <div class="field" style="margin-bottom:10px"><label>Collega</label><select id="eq_collega">${db.colleghi.map(c=>`<option ${c===q.collega?'selected':''}>${c}</option>`).join('')}${db.colleghi.includes(q.collega)?'':`<option selected>${q.collega}</option>`}</select></div>
+    <div class="field" style="margin-bottom:10px"><label>Prodotto</label><select id="eq_miscela">${miscele.map(m=>`<option value="${m}" ${m===q.miscela?'selected':''}>${EMOJI[m]} ${etichetta(m)}</option>`).join('')}</select></div>
+    <div class="field" style="margin-bottom:10px"><label>N° pezzi</label><input type="number" min="1" id="eq_cialde" value="${q.cialde}"></div>
+    <div class="field" style="margin-bottom:16px"><label>Include acqua?</label><select id="eq_acqua"><option value="1" ${q.acqua?'selected':''}>✅ Sì</option><option value="0" ${q.acqua?'':'selected'}>❌ No</option></select></div>
+    <div class="pp-btns">
+      <button class="pp-btn pp-btn-wa" id="eq_ok">💾 Salva</button>
+      <button class="pp-btn pp-btn-cancel" id="eq_no">Annulla</button>
+    </div></div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+  overlay.querySelector('#eq_no').onclick = close;
+  overlay.querySelector('#eq_ok').onclick = () => {
+    const collega = overlay.querySelector('#eq_collega').value;
+    const miscela = overlay.querySelector('#eq_miscela').value;
+    const cialde = parseInt(overlay.querySelector('#eq_cialde').value);
+    const acqua = overlay.querySelector('#eq_acqua').value === '1';
+    if (!cialde || cialde <= 0) { alert('Inserisci un numero di pezzi valido.'); return; }
+    if (isInvenduto) {
+      const disp = calcolaDisponibilitaOrdine(ord);
+      const libere = (disp[miscela]||0) + (q.miscela === miscela ? q.cialde : 0);
+      if (libere < cialde) { alert(`Disponibili solo ${libere} pezzi di ${miscela}`); return; }
+    }
+    Object.assign(q, { collega, miscela, cialde, acqua });
+    saveDB();
+    close();
+    renderPage();
+  };
 }
 
 function removeQuota(ordId, idx, isInvenduto) {
