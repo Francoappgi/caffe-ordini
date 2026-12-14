@@ -296,6 +296,8 @@ function rebuildCatalogo() {
     }
   }
 }
+function tipoDi(m) { const p = (db.config.prodotti||[]).find(x=>x.key===m); return p ? p.tipo : 'Cialda'; }
+const etichetta = m => `${m} (${tipoDi(m).toLowerCase()})`;
 const idSafe = k => k.replace(/\W/g, '_');
 
 // Ritorna array di righe per il magazzino.
@@ -563,7 +565,7 @@ function riepilogoAdesioni() {
 
 function pageAdesioni() {
   const righe = riepilogoAdesioni();
-  const opts = MISCELE.map(m => `<option value="${m}">${EMOJI[m]} ${m}</option>`).join('');
+  const opts = MISCELE.map(m => `<option value="${m}">${EMOJI[m]} ${etichetta(m)}</option>`).join('');
   const colleghi = [...new Set(db.adesioni.map(a => a.collega))];
   return `<div class="card">
     <div class="card-title">🤝 Adesioni (raccolta in ufficio)</div>
@@ -581,7 +583,7 @@ function pageAdesioni() {
     <table><thead><tr><th>Collega</th><th>Prodotto</th><th class="text-right">Pezzi</th><th>Acqua</th><th></th></tr></thead><tbody>
     ${colleghi.map(c => db.adesioni.filter(a=>a.collega===c).map((a,i)=>`<tr>
       <td>${i===0?c:''}</td>
-      <td><span class="badge ${BADGE[a.miscela]}">${EMOJI[a.miscela]} ${a.miscela}</span></td>
+      <td><span class="badge ${BADGE[a.miscela]}">${EMOJI[a.miscela]} ${etichetta(a.miscela)}</span></td>
       <td class="text-right">${a.cialde}</td><td class="text-center">${a.acqua?'✅':'❌'}</td>
       <td><button class="btn btn-danger btn-sm" onclick="removeAdesione('${a.id}')">✕</button></td></tr>`).join('')).join('')}
     </tbody></table>
@@ -591,7 +593,7 @@ function pageAdesioni() {
     <div class="card-title">📦 Scatole da ordinare</div>
     <table><thead><tr><th>Prodotto</th><th class="text-right">Richiesti</th><th class="text-right">Scatole</th><th class="text-right">Avanzo</th></tr></thead><tbody>
     ${righe.map(r=>`<tr>
-      <td><span class="badge ${BADGE[r.miscela]}">${EMOJI[r.miscela]} ${r.miscela}</span></td>
+      <td><span class="badge ${BADGE[r.miscela]}">${EMOJI[r.miscela]} ${etichetta(r.miscela)}</span></td>
       <td class="text-right">${r.tot}</td>
       <td class="text-right text-accent" style="font-weight:700">${r.scatole} <span style="font-weight:400;color:var(--text2)">(×${r.pz})</span></td>
       <td class="text-right" style="color:${r.extra>0?'#ffa726':'var(--green)'}">${r.extra}</td></tr>`).join('')}
@@ -651,7 +653,7 @@ function pageOrdini() {
     const invendute = Object.values(disp).filter(v=>v>0).length > 0;
     const stato = ord.chiuso ? `<span class="tag-closed">🔒 Chiuso</span>` : `<span class="tag-open">🟢 Aperto</span>`;
     const lineeHtml = ord.linee.map(l =>
-      `<span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${l.scatole} sc. ${l.miscela}</span> `
+      `<span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${l.scatole} sc. ${etichetta(l.miscela)}</span> `
     ).join('');
 
     html += `<div class="card order-card" onclick="openOrdine('${ord.id}')">
@@ -716,7 +718,7 @@ function pageNuovoOrdine(editId) {
 }
 
 function rigaLinea(l, lid) {
-  const opts = MISCELE.map(m => `<option value="${m}" ${l.miscela===m?'selected':''}>${EMOJI[m]} ${m}</option>`).join('');
+  const opts = MISCELE.map(m => `<option value="${m}" ${l.miscela===m?'selected':''}>${EMOJI[m]} ${etichetta(m)}</option>`).join('');
   const pScatola = l.prezzoScatola ?? db.config.prezzi[l.miscela] ?? 0;
   const pAcqua = l.prezzoAcqua ?? db.config.prezzoAcqua ?? 0;
   return `<div class="card" style="background:var(--surface2);margin-bottom:8px" id="linea_${lid}">
@@ -777,7 +779,7 @@ function updatePreview() {
 
   let rowsHtml = info.linee.map(l => `
     <tr>
-      <td><span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${l.miscela}</span></td>
+      <td><span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${etichetta(l.miscela)}</span></td>
       <td class="text-right">${l.scatole}</td>
       <td class="text-right">${l.totCialde}</td>
       <td class="text-right">${fmt(l.prezzoScatola)}</td>
@@ -881,7 +883,7 @@ function pageDettaglio() {
       <tbody>`;
   for (const l of info.linee) {
     html += `<tr>
-      <td><span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${l.miscela}</span></td>
+      <td><span class="badge ${BADGE[l.miscela]}">${EMOJI[l.miscela]} ${etichetta(l.miscela)}</span></td>
       <td class="text-right">${l.scatole}</td>
       <td class="text-right">${l.cassePagante}</td>
       <td class="text-right">${l.totCialde}</td>
@@ -909,7 +911,7 @@ function pageDettaglio() {
           ${db.colleghi.map(c=>`<option>${c}</option>`).join('')}
         </select></div>
         <div class="field"><label>Miscela</label><select id="q_miscela" onchange="syncQuotaCialde('q','${ord.id}')">
-          ${info.linee.map(l=>`<option value="${l.miscela}">${EMOJI[l.miscela]} ${l.miscela}</option>`).join('')}
+          ${info.linee.map(l=>`<option value="${l.miscela}">${EMOJI[l.miscela]} ${etichetta(l.miscela)}</option>`).join('')}
         </select></div>
         <div class="field"><label>Include Acqua?</label>
           <select id="q_acqua" onchange="syncQuotaCialde('q','${ord.id}')"><option value="1">✅ Sì</option><option value="0">❌ No</option></select>
@@ -941,7 +943,7 @@ function pageDettaglio() {
         // opacity sulle righe se incassato (gestito dal flag collega)
         html += `<tr class="${tutteIncassate?'incassato-si':''}">
           <td>${ri===0 ? q.collega : ''}</td>
-          <td><span class="badge ${BADGE[q.miscela]}">${EMOJI[q.miscela]} ${q.miscela}</span></td>
+          <td><span class="badge ${BADGE[q.miscela]}">${EMOJI[q.miscela]} ${etichetta(q.miscela)}</span></td>
           <td class="text-right">${q.cialde}</td>
           <td class="text-center">${acqua?'✅':'❌'}</td>
           <td class="text-right">${fmt(costo)}</td>
@@ -986,7 +988,7 @@ function pageDettaglio() {
       const invenduto = acquistate - totVend;
       totAcq+=acquistate; totVOrd+=vendOrd; totVInv+=vendInv; totInv+=invenduto;
       html += `<tr>
-        <td><span class="badge ${BADGE[m]}">${EMOJI[m]} ${m}</span></td>
+        <td><span class="badge ${BADGE[m]}">${EMOJI[m]} ${etichetta(m)}</span></td>
         <td class="text-right">${acquistate}</td>
         <td class="text-right">${vendOrd}</td>
         <td class="text-right">${vendInv}</td>
@@ -1017,7 +1019,7 @@ function pageDettaglio() {
         <table>
           <thead><tr>
             <th>Ordine</th>
-            ${MISCELE.map(m=>`<th class="text-right"><span class="badge ${BADGE[m]}">${EMOJI[m]} ${m}</span></th>`).join('')}
+            ${MISCELE.map(m=>`<th class="text-right"><span class="badge ${BADGE[m]}">${EMOJI[m]} ${etichetta(m)}</span></th>`).join('')}
           </tr></thead>
           <tbody>`;
       for (const r of righeMag) {
@@ -1084,7 +1086,7 @@ function pageDettaglio() {
           ${db.colleghi.map(c=>`<option>${c}</option>`).join('')}
         </select></div>
         <div class="field"><label>Miscela (disponibile)</label><select id="qi_miscela" onchange="syncQuotaCialde('qi','${ord.id}',true)">
-          ${MISCELE.filter(m=>(disp[m]||0)>0).map(m=>`<option value="${m}">${EMOJI[m]} ${m} (${disp[m]} rimanenti)</option>`).join('')}
+          ${MISCELE.filter(m=>(disp[m]||0)>0).map(m=>`<option value="${m}">${EMOJI[m]} ${etichetta(m)} (${disp[m]} rimanenti)</option>`).join('')}
         </select></div>
         <div class="field"><label>Include Acqua?</label>
           <select id="qi_acqua" onchange="syncQuotaCialde('qi','${ord.id}',true)"><option value="1">✅ Sì</option><option value="0">❌ No</option></select>
@@ -1113,7 +1115,7 @@ function pageDettaglio() {
           const isLast = ri === righeCollega.length - 1;
           html += `<tr class="${tutteIncassate?'incassato-si':''}">
             <td>${ri===0 ? q.collega : ''}</td>
-            <td><span class="badge ${BADGE[q.miscela]}">${EMOJI[q.miscela]} ${q.miscela}</span></td>
+            <td><span class="badge ${BADGE[q.miscela]}">${EMOJI[q.miscela]} ${etichetta(q.miscela)}</span></td>
             <td class="text-right">${q.cialde}</td>
             <td class="text-center">${acqua?'✅':'❌'}</td>
             <td class="text-right">${fmt(costo)}</td>
@@ -1166,13 +1168,13 @@ function pageConfig() {
     <div class="card-title">⚙️ Configurazione Prezzi</div>
     <div class="grid-3" style="margin-bottom:12px">
       ${MISCELE.map(m=>`<div class="field">
-        <label>${EMOJI[m]} Prezzo scatola ${m} (€)</label>
+        <label>${EMOJI[m]} Prezzo scatola ${etichetta(m)} (€)</label>
         <input type="number" min="0" step="0.5" id="cfg_prezzo_${idSafe(m)}" value="${prezzi[m]||0}">
       </div>`).join('')}
     </div>
     <div class="grid-3">
       ${MISCELE.map(m=>`<div class="field">
-        <label>Cialde/scatola ${m}</label>
+        <label>Pezzi/scatola ${etichetta(m)}</label>
         <input type="number" min="1" id="cfg_cialde_${idSafe(m)}" value="${cialdePerScatola[m]||150}">
       </div>`).join('')}
     </div>
@@ -1185,7 +1187,7 @@ function pageConfig() {
     <div class="card-title" style="margin-top:4px">🗄️ Scorte Iniziali (cialde già in magazzino prima del primo ordine)</div>
     <div class="grid-3">
       ${MISCELE.map(m=>`<div class="field">
-        <label>${EMOJI[m]} Scorte iniziali ${m}</label>
+        <label>${EMOJI[m]} Scorte iniziali ${etichetta(m)}</label>
         <input type="number" min="0" step="1" id="cfg_scorte_${idSafe(m)}" value="${(db.config.scorteIniziali||{})[m]||0}">
       </div>`).join('')}
     </div>
