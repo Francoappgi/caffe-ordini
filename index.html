@@ -75,6 +75,7 @@
   .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 0.75rem; font-weight: 600; }
   .badge-classico { background: rgba(200,134,10,.2); color: #e6a020; }
   .badge-deca { background: rgba(66,165,245,.2); color: #42a5f5; }
+  .badge-custom { background: rgba(171,130,255,.18); color: #b79cff; }
   .badge-oro { background: rgba(255,215,0,.15); color: #ffd700; }
 
   .cb-incassato { width:18px; height:18px; cursor:pointer; accent-color:var(--green); }
@@ -262,7 +263,38 @@ const fmt = (n, d=2) => (+(n||0)).toFixed(d).replace('.', ',') + ' €';
 const fmtN = (n, d=2) => (+(n||0)).toFixed(d).replace('.', ',');
 const fmtPcs = n => Math.round(n||0);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
-const MISCELE = ['CLASSICO', 'DECA', 'ORO'];
+const MISCELE_BASE = ['CLASSICO', 'DECA', 'ORO'];
+const MISCELE = [...MISCELE_BASE];   // mutata in place da rebuildCatalogo()
+const BASE_EMOJI = { CLASSICO: '☕', DECA: '🍵', ORO: '✨' };
+const TIPI_PRODOTTO = ['Cialda', 'Capsula Bialetti', 'Capsula A Modo Mio', 'Capsula Nespresso', 'Capsula Dolce Gusto'];
+function emojiTipo(tipo) {
+  const t = (tipo||'').toLowerCase();
+  if (t.includes('cialda')) return '🍵';
+  if (t.includes('capsula')) return '💊';
+  return '📦';
+}
+function keyProdotto(marchio, nome) {
+  return (marchio + ' ' + nome).toUpperCase().replace(/[^A-Z0-9 .+\-]/g, '').replace(/\s+/g, ' ').trim();
+}
+// Ricostruisce l'elenco prodotti (base + personalizzati) dopo ogni caricamento/modifica del db
+function rebuildCatalogo() {
+  if (!db.config.prodotti) db.config.prodotti = [];
+  for (const k of Object.keys(BADGE)) if (!MISCELE_BASE.includes(k)) delete BADGE[k];
+  for (const k of Object.keys(EMOJI)) if (!MISCELE_BASE.includes(k)) delete EMOJI[k];
+  MISCELE.length = 0;
+  MISCELE.push(...MISCELE_BASE);
+  for (const p of db.config.prodotti) {
+    if (!p || !p.key || MISCELE.includes(p.key)) continue;
+    MISCELE.push(p.key);
+    BADGE[p.key] = 'badge-custom';
+    EMOJI[p.key] = emojiTipo(p.tipo);
+    for (const m of ['prezzi','cialdePerScatola','scorteIniziali']) {
+      if (!db.config[m]) db.config[m] = {};
+      if (db.config[m][p.key] === undefined) db.config[m][p.key] = m==='cialdePerScatola' ? (p.pezzi||0) : (m==='prezzi' ? (p.prezzo||0) : 0);
+    }
+  }
+}
+const idSafe = k => k.replace(/\W/g, '_');
 
 // Ritorna array di righe per il magazzino.
 // Una riga per ordine: acquistato, venduto normale, venduto a magg, residuo.
@@ -305,6 +337,7 @@ function calcolaMagazzino(ordId) {
 }
 const BADGE = { CLASSICO: 'badge-classico', DECA: 'badge-deca', ORO: 'badge-oro' };
 const EMOJI = { CLASSICO: '☕', DECA: '🍵', ORO: '✨' };
+rebuildCatalogo();
 
 function costoUnitario(miscela, includeAcqua, linea) {
   const prezzoScatola = linea?.prezzoScatola ?? db.config.prezzi[miscela] ?? 0;
@@ -1032,13 +1065,13 @@ function pageConfig() {
     <div class="grid-3" style="margin-bottom:12px">
       ${MISCELE.map(m=>`<div class="field">
         <label>${EMOJI[m]} Prezzo scatola ${m} (€)</label>
-        <input type="number" min="0" step="0.5" id="cfg_prezzo_${m}" value="${prezzi[m]||0}">
+        <input type="number" min="0" step="0.5" id="cfg_prezzo_${idSafe(m)}" value="${prezzi[m]||0}">
       </div>`).join('')}
     </div>
     <div class="grid-3">
       ${MISCELE.map(m=>`<div class="field">
         <label>Cialde/scatola ${m}</label>
-        <input type="number" min="1" id="cfg_cialde_${m}" value="${cialdePerScatola[m]||150}">
+        <input type="number" min="1" id="cfg_cialde_${idSafe(m)}" value="${cialdePerScatola[m]||150}">
       </div>`).join('')}
     </div>
     <hr class="sep">
@@ -1051,13 +1084,28 @@ function pageConfig() {
     <div class="grid-3">
       ${MISCELE.map(m=>`<div class="field">
         <label>${EMOJI[m]} Scorte iniziali ${m}</label>
-        <input type="number" min="0" step="1" id="cfg_scorte_${m}" value="${(db.config.scorteIniziali||{})[m]||0}">
+        <input type="number" min="0" step="1" id="cfg_scorte_${idSafe(m)}" value="${(db.config.scorteIniziali||{})[m]||0}">
       </div>`).join('')}
     </div>
     <hr class="sep">
     <div class="row" style="justify-content:flex-end">
       <button class="btn btn-primary" onclick="salvaConfig()">💾 Salva Configurazione</button>
     </div>
+  </div>
+
+  <div class="card" style="margin-top:0">
+    <div class="card-title">➕ Prodotti (tipo · marchio · pezzi/scatola)</div>
+    ${(db.config.prodotti||[]).length ? `<table style="margin-bottom:12px"><thead><tr><th>Prodotto</th><th>Tipo</th><th class="text-right">Pz/sc.</th><th></th></tr></thead><tbody>
+      ${db.config.prodotti.map((p,i)=>`<tr><td><span class="badge badge-custom">${emojiTipo(p.tipo)} ${p.key}</span></td><td>${p.tipo}</td><td class="text-right">${db.config.cialdePerScatola[p.key]||p.pezzi}</td><td><button class="btn btn-danger btn-sm" onclick="rimuoviProdotto(${i})">✕</button></td></tr>`).join('')}
+    </tbody></table>` : `<p style="font-size:0.85rem;color:var(--text2);margin-bottom:12px">Oltre a Classico, Deca e Oro puoi aggiungere altri prodotti (es. capsule Bialetti Lollo Aroma Oro).</p>`}
+    <div class="grid-2">
+      <div class="field"><label>Tipo</label><input type="text" id="np_tipo" list="np_tipi" placeholder="Capsula Bialetti"><datalist id="np_tipi">${TIPI_PRODOTTO.map(t=>`<option value="${t}">`).join('')}</datalist></div>
+      <div class="field"><label>Marchio</label><input type="text" id="np_marchio" placeholder="Lollo"></div>
+      <div class="field"><label>Miscela / nome</label><input type="text" id="np_nome" placeholder="Aroma Oro"></div>
+      <div class="field"><label>Pezzi per scatola</label><input type="number" min="1" id="np_pezzi" placeholder="12"></div>
+      <div class="field"><label>Prezzo scatola (€)</label><input type="number" min="0" step="0.5" id="np_prezzo" placeholder="0"></div>
+    </div>
+    <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" onclick="aggiungiProdotto()">+ Aggiungi prodotto</button></div>
   </div>
 
   <div class="card" style="margin-top:0">
@@ -1218,12 +1266,41 @@ function removeCollega(idx) {
   renderPage();
 }
 
+function aggiungiProdotto() {
+  const v = id => (document.getElementById(id)?.value || '').trim();
+  const tipo = v('np_tipo'), marchio = v('np_marchio'), nome = v('np_nome');
+  const pezzi = parseInt(v('np_pezzi')), prezzo = parseFloat(v('np_prezzo')) || 0;
+  if (!tipo || !marchio || !pezzi || pezzi < 1) { alert('Inserisci almeno tipo, marchio e pezzi per scatola.'); return; }
+  const key = keyProdotto(marchio, nome);
+  if (!key) { alert('Nome prodotto non valido.'); return; }
+  if (MISCELE.includes(key)) { alert('Esiste già un prodotto con questo nome.'); return; }
+  db.config.prodotti.push({ key, tipo, marchio, nome, pezzi, prezzo });
+  rebuildCatalogo();
+  db.config.prezzi[key] = prezzo;
+  db.config.cialdePerScatola[key] = pezzi;
+  saveDB();
+  renderPage();
+}
+
+function rimuoviProdotto(i) {
+  const p = db.config.prodotti[i];
+  if (!p) return;
+  const usato = db.ordini.some(o => (o.linee||[]).some(l=>l.miscela===p.key) || (o.quote||[]).some(q=>q.miscela===p.key) || (o.quoteInvenduto||[]).some(q=>q.miscela===p.key));
+  if (usato) { alert('Prodotto già usato in qualche ordine: non può essere rimosso.'); return; }
+  if (!confirm('Rimuovere ' + p.key + '?')) return;
+  db.config.prodotti.splice(i, 1);
+  delete db.config.prezzi[p.key]; delete db.config.cialdePerScatola[p.key]; delete (db.config.scorteIniziali||{})[p.key];
+  rebuildCatalogo();
+  saveDB();
+  renderPage();
+}
+
 function salvaConfig() {
   if (!db.config.scorteIniziali) db.config.scorteIniziali = {};
   for (const m of MISCELE) {
-    db.config.prezzi[m] = parseFloat(document.getElementById('cfg_prezzo_'+m)?.value||0);
-    db.config.cialdePerScatola[m] = parseInt(document.getElementById('cfg_cialde_'+m)?.value||150);
-    db.config.scorteIniziali[m] = parseInt(document.getElementById('cfg_scorte_'+m)?.value||0);
+    db.config.prezzi[m] = parseFloat(document.getElementById('cfg_prezzo_'+idSafe(m))?.value||0);
+    db.config.cialdePerScatola[m] = parseInt(document.getElementById('cfg_cialde_'+idSafe(m))?.value||150);
+    db.config.scorteIniziali[m] = parseInt(document.getElementById('cfg_scorte_'+idSafe(m))?.value||0);
   }
   db.config.prezzoAcqua = parseFloat(document.getElementById('cfg_acqua')?.value||0);
   db.config.maggiorazioneInvenduto = parseFloat(document.getElementById('cfg_magg')?.value||20);
@@ -1249,6 +1326,7 @@ function importaDati(event) {
       if (!data.config || !data.ordini) throw new Error('Formato non valido');
       if (!confirm('Importare i dati? Questo sovrascriverà tutto.')) return;
       db = data;
+      rebuildCatalogo();
       saveDB(); // salva locale + push cloud
       showPage('ordini');
       alert('Dati importati e sincronizzati!');
@@ -1267,6 +1345,7 @@ async function sincronizzaOra() {
     const remoteUpdated = remote._updated || 0;
     if (remoteUpdated > localUpdated) {
       db = remote;
+      rebuildCatalogo();
       localStorage.setItem(DB_KEY, JSON.stringify(db));
       renderPage();
       setSyncStatus('☁️ sync OK');
@@ -1287,6 +1366,7 @@ function resetDati() {
   if (!confirm('ATTENZIONE: questo cancellerà TUTTI i dati. Sicuro?')) return;
   if (!confirm('Ultima conferma: vuoi davvero cancellare tutto?')) return;
   db = defaultDB();
+  rebuildCatalogo();
   saveDB();
   showPage('ordini');
 }
@@ -1307,6 +1387,7 @@ renderPage();
     const remoteUpdated = remote._updated || 0;
     if (remoteUpdated >= localUpdated) {
       db = remote;
+      rebuildCatalogo();
       localStorage.setItem(DB_KEY, JSON.stringify(db));
       renderPage();
       setSyncStatus('☁️ sync OK');
