@@ -478,7 +478,7 @@ function toggleIncassatoCollega(ordId, idxArr, isInvenduto, checked) {
 function richiediPagamentoPayPal(collega, importo, dataOrdine) {
   const PAYPAL_ME = 'https://paypal.me/FDeCesare727';
   const importoFmt = importo.toFixed(2).replace('.', ',');
-  const importoUrl = importo.toFixed(2);
+  const importoUrl = importo.toFixed(2).replace(".", ",") + "EUR"; // PayPal.me in locale IT legge il punto come separatore delle migliaia
   const link = `${PAYPAL_ME}/${importoUrl}`;
   // Mese dell'ordine
   let mese = dataOrdine;
